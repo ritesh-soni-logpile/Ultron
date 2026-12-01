@@ -1,0 +1,33 @@
+# Local configuration and user data
+.env
+.env.*
+!.env.example
+data/*
+!data/.gitkeep
+!data/README.md
+
+# Local Python setup and caches
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+
+# Large third-party voice models are fetched by the release build
+models/*
+!models/.gitkeep
+
+# Build outputs and installers
+build/
+dist/
+release-work/
+release-work-linux/
+release-output/
+*.spec
+*.exe
+*.msi
+
+# Editor / operating system files
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini

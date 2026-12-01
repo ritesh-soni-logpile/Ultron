@@ -1,0 +1,16 @@
+# Runtime dependencies bundled into the public Windows app.
+# The Kokoro tokenizer uses phonemizer (GPL-3.0-or-later), so the distributed
+# ULTRON app uses GPL-3.0-or-later and carries the matching notices.
+fastapi==0.165.0
+uvicorn==0.55.0
+python-dotenv==1.2.4
+google-genai==3.6.1
+yfinance==1.8.0
+python-multipart==0.0.34
+google-api-python-client==2.202.0
+google-auth-oauthlib==1.5.0
+kokoro-onnx==0.6.1
+numpy==2.4.6
+pywebview==6.2.1
+faster-whisper==1.2.1
+sounddevice==0.5.6

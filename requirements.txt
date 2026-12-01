@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+python-dotenv
+google-genai
+yfinance
+python-multipart
+google-api-python-client
+google-auth-oauthlib
+piper-tts
+kokoro-onnx
+pywebview
+faster-whisper
+sounddevice

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ULTRON</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23050609'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ff1e38' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='11' fill='%23ff1e38'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff8c1a'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="hud-bg"></div>
+  <div class="scanlines"></div>
+
+  <div class="hud-shell">
+    <!-- TOP BAR -->
+    <header class="hud-top">
+      <div class="brand">
+        <span class="core-pip" id="status-dot"></span>
+        <span class="brand-title">ULTRON</span>
+        <span class="brand-sub" id="core-state-label">STANDBY</span>
+      </div>
+
+      <div class="api-pills" id="api-pills">
+        <span class="pill" id="pill-gemini">GEMINI: --</span>
+        <span class="pill" id="pill-tts">VOICE: --</span>
+        <span class="pill" id="pill-yt">YT: --</span>
+        <span class="pill" id="pill-cal">CAL: --</span>
+      </div>
+
+      <div class="top-right">
+        <label class="voice-switch">
+          <input type="checkbox" id="voice-toggle" checked />
+          <span>VOICE OUT</span>
+        </label>
+        <div class="clock" id="hud-clock">--:--:--</div>
+      </div>
+    </header>
+
+    <!-- MAIN 3-COLUMN STAGE -->
+    <main class="hud-stage">
+      <!-- LEFT WING: Tasks & Contextual Shortcuts -->
+      <aside class="hud-wing left-wing">
+        <section class="holo-panel grow">
+          <div class="panel-head">
+            <h2>TASKS &amp; PRIORITIES</h2>
+            <span class="tag" id="task-count">0</span>
+          </div>
+          <form id="task-form" class="mini-form">
+            <input type="text" id="task-input" placeholder="New directive..." autocomplete="off" />
+            <button type="submit" class="btn-hud">+</button>
+          </form>
+          <ul id="task-list" class="hud-list"></ul>
+        </section>
+
+        <section class="holo-panel">
+          <div class="panel-head">
+            <h2>CONTEXTUAL MODULES</h2>
+          </div>
+          <div class="shortcut-grid">
+            <button type="button" class="btn-shortcut" data-panel="stocks">MARKET BRIEF</button>
+            <button type="button" class="btn-shortcut" data-panel="meetings">MEETING NOTES</button>
+            <button type="button" class="btn-shortcut" data-panel="youtube">YOUTUBE STATS</button>
+            <button type="button" class="btn-shortcut" data-panel="history">CHAT HISTORY</button>
+            <button type="button" class="btn-shortcut" data-panel="skills">CREATOR SKILLS</button>
+            <button type="button" class="btn-shortcut" data-panel="settings">SETTINGS</button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTER: 3D Core + Dynamic Contextual Drawer -->
+      <section class="hud-center" id="hud-center">
+        <svg class="hud-reticle" viewBox="0 0 400 400" aria-hidden="true">
+          <circle class="reticle-ring outer" cx="200" cy="200" r="186" />
+          <circle class="reticle-ring mid" cx="200" cy="200" r="154" />
+          <circle class="reticle-ring inner" cx="200" cy="200" r="120" />
+          <line class="reticle-tick" x1="200" y1="6" x2="200" y2="20" />
+          <line class="reticle-tick" x1="200" y1="380" x2="200" y2="394" />
+          <line class="reticle-tick" x1="6" y1="200" x2="20" y2="200" />
+          <line class="reticle-tick" x1="380" y1="200" x2="394" y2="200" />
+        </svg>
+        <div id="core-canvas" class="core-canvas"></div>
+
+        <div id="context-drawer" class="context-drawer hidden">
+          <div class="drawer-head">
+            <h2 id="drawer-title">MODULE</h2>
+            <button type="button" id="drawer-close" class="btn-hud">×</button>
+          </div>
+          <div id="drawer-body" class="drawer-body"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT WING: Calendar & Memory -->
+      <aside class="hud-wing right-wing">
+        <section class="holo-panel">
+          <div class="panel-head">
+            <h2>CALENDAR</h2>
+            <button type="button" id="refresh-status-btn" class="btn-ghost">SYNC</button>
+          </div>
+          <ul id="calendar-list" class="hud-list compact"></ul>
+        </section>
+
+        <section class="holo-panel grow">
+          <div class="panel-head">
+            <h2>MEMORY &amp; NOTES</h2>
+          </div>
+          <form id="fact-form" class="mini-form">
+            <input type="text" id="fact-key" placeholder="Key" class="short-in" autocomplete="off" />
+            <input type="text" id="fact-val" placeholder="Memory value..." autocomplete="off" />
+            <button type="submit" class="btn-hud">SAVE</button>
+          </form>
+          <div class="sub-label">STORED FACTS</div>
+          <ul id="facts-list" class="hud-list compact"></ul>
+          <div class="sub-label">RECENT NOTES</div>
+          <ul id="notes-list" class="hud-list compact"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <!-- BOTTOM: Spoken Response, Waveform, Mic & Command Input -->
+    <footer class="hud-bottom">
+      <div class="response-strip">
+        <span class="resp-tag">ULTRON //</span>
+        <div id="latest-reply" class="latest-reply">Systems online. Awaiting your command.</div>
+        <button type="button" id="speak-reply-btn" class="btn-ghost" title="Speak reply">SPEAK</button>
+        <button type="button" id="copy-reply-btn" class="btn-ghost" title="Copy reply">COPY</button>
+      </div>
+
+      <div class="command-row">
+        <canvas id="waveform" class="waveform" width="320" height="38"></canvas>
+        <form id="chat-form" class="cmd-form">
+          <select id="mic-mode-select" class="mic-mode-select" title="Mic mode">
+            <option value="auto">AUTO</option>
+            <option value="ptt">PTT</option>
+            <option value="always_on">ALWAYS</option>
+          </select>
+          <button type="button" id="mic-btn" class="btn-mic" title="Voice Input">MIC</button>
+          <span id="active-skill-chip" class="skill-chip hidden">
+            <span id="active-skill-name"></span>
+            <button type="button" id="clear-skill-btn" class="btn-ghost" title="Clear pinned skill">×</button>
+          </span>
+          <input type="text" id="chat-input" placeholder="Issue command to ULTRON..." autocomplete="off" />
+          <button type="button" id="stop-btn" class="btn-stop hidden" title="Stop speech or stream">STOP</button>
+          <button type="submit" class="btn-send">EXECUTE</button>
+        </form>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/static/vendor/three.min.js"></script>
+  <script src="/static/core3d.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

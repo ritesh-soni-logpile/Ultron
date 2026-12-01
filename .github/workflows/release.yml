@@ -1,0 +1,86 @@
+name: Build Windows and Linux installers
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-2022
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-release.txt
+            release/requirements-build.txt
+
+      - name: Ensure Inno Setup is available
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          )
+          if (-not ($candidates | Where-Object { Test-Path $_ })) {
+            winget install --id JRSoftware.InnoSetup.7 --exact --source winget --silent --accept-source-agreements --accept-package-agreements
+          }
+
+      - name: Build the full installer
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: .\release\build-installer.ps1 -Version $env:RELEASE_TAG
+
+      - name: Publish Windows installer on the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-output/ULTRON-Setup-*.exe
+            release-output/ULTRON-portable-win64-*.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  linux-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-release.txt
+            release/requirements-build.txt
+
+      - name: Build Linux packages
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          chmod +x ./release/build-linux.sh
+          ./release/build-linux.sh "$RELEASE_TAG"
+
+      - name: Publish Linux packages on the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-output/ULTRON-linux-x86_64-*.tar.gz
+            release-output/ultron_*_amd64.deb
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
