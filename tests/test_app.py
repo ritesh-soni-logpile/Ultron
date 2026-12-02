@@ -38,6 +38,8 @@ class TestUltronApp(unittest.TestCase):
             "KOKORO_SPEED": config.KOKORO_SPEED,
             "YOUTUBE_API_KEY": config.YOUTUBE_API_KEY,
             "YOUTUBE_CHANNEL_ID": config.YOUTUBE_CHANNEL_ID,
+            "META_ACCESS_TOKEN": config.META_ACCESS_TOKEN,
+            "IG_USER_ID": config.IG_USER_ID,
             "GOOGLE_CLIENT_SECRET_PATH": config.GOOGLE_CLIENT_SECRET_PATH,
             "STOCK_SYMBOLS": list(config.STOCK_SYMBOLS),
         }
@@ -304,6 +306,58 @@ class TestUltronApp(unittest.TestCase):
         self.assertEqual(bad_url.status_code, 400)
         with self.assertRaises(ValueError):
             brain._http_json("file:///etc/passwd")
+
+    def test_youtube_growth_coach(self) -> None:
+        config.GEMINI_API_KEY = "mock-key"
+        fake_yt = {
+            "configured": True,
+            "title": "Corporate Introvert Gamer",
+            "subscribers": "22",
+            "views": "27505",
+            "videos": "65",
+            "sub_goal": 1000,
+            "sub_pct": 2.2,
+            "recent_videos": [
+                {
+                    "id": "v1",
+                    "title": "Offline AI Demo",
+                    "published_at": "2026-12-01",
+                    "views": 1200,
+                    "likes": 80,
+                    "comments": 10,
+                    "duration": "PT45S",
+                }
+            ],
+        }
+        with patch("backend.google_apis.get_youtube_stats", return_value=fake_yt), patch.object(
+            brain, "generate_with_fallback", return_value="Double down on Shorts."
+        ):
+            res = self.client.post("/api/youtube/coach", json={"action": "audit"})
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["ok"])
+        self.assertEqual(res.json()["result"], "Double down on Shorts.")
+
+    def test_social_growth_coach_and_meta_settings(self) -> None:
+        config.GEMINI_API_KEY = "mock-key"
+        res = self.client.post(
+            "/api/settings",
+            json={"META_ACCESS_TOKEN": "meta-secret", "IG_USER_ID": "1784123"},
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(config.META_ACCESS_TOKEN, "meta-secret")
+        self.assertEqual(config.IG_USER_ID, "1784123")
+        self.assertTrue(self.client.get("/api/settings").json()["has_meta_token"])
+
+        with patch("backend.social_apis.get_instagram_stats", return_value={"configured": False}), patch.object(
+            brain, "generate_with_fallback", return_value="IG Reel Hook + Caption ready."
+        ):
+            coach_res = self.client.post(
+                "/api/social/coach",
+                json={"platform": "instagram", "action": "pack", "topic": "Offline AI"},
+            )
+        self.assertEqual(coach_res.status_code, 200)
+        self.assertTrue(coach_res.json()["ok"])
+        self.assertIn("IG Reel", coach_res.json()["result"])
 
 
 if __name__ == "__main__":

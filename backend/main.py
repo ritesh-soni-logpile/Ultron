@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.config import FRONTEND_DIR, HOST, PORT
-from backend import config, memory, brain, stocks, tts, stt, google_apis, meetings, skills_loader
+from backend import config, memory, brain, stocks, tts, stt, google_apis, social_apis, meetings, skills_loader
 
 MAX_STT_UPLOAD_BYTES = 25 * 1024 * 1024
 _ALLOWED_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
@@ -91,6 +91,8 @@ class SettingsRequest(BaseModel):
     GEMINI_MODEL: str | None = None
     YOUTUBE_API_KEY: str | None = None
     YOUTUBE_CHANNEL_ID: str | None = None
+    META_ACCESS_TOKEN: str | None = None
+    IG_USER_ID: str | None = None
     GOOGLE_CLIENT_SECRET_PATH: str | None = None
     KOKORO_VOICE: str | None = None
     KOKORO_SPEED: str | None = None
@@ -99,6 +101,7 @@ class SettingsRequest(BaseModel):
     clear_llm_key: bool = False
     clear_gemini_key: bool = False
     clear_youtube_key: bool = False
+    clear_meta_token: bool = False
 
 
 class LLMTestRequest(BaseModel):
@@ -110,6 +113,18 @@ class LLMTestRequest(BaseModel):
 
 class STTStartRequest(BaseModel):
     mode: str = "auto"
+
+
+class YouTubeCoachRequest(BaseModel):
+    action: str = "audit"  # "audit" | "ideas" | "package"
+    topic: str = ""
+
+
+class SocialCoachRequest(BaseModel):
+    platform: str = "instagram"  # "instagram" | "threads" | "facebook"
+    action: str = "pack"  # "audit" | "ideas" | "pack"
+    topic: str = ""
+    notes: str = ""
 
 
 class TaskRequest(BaseModel):
@@ -141,6 +156,7 @@ def api_status():
         "stt_ready": stt.is_stt_ready(),
         "mic_mode": config.MIC_MODE,
         "youtube": google_apis.get_youtube_stats(),
+        "social": social_apis.get_instagram_stats(),
         "calendar": google_apis.get_upcoming_events(),
     }
 
@@ -200,6 +216,8 @@ def api_get_settings():
         "GEMINI_MODEL": config.GEMINI_MODEL,
         "has_youtube_key": bool(config.YOUTUBE_API_KEY),
         "YOUTUBE_CHANNEL_ID": config.YOUTUBE_CHANNEL_ID,
+        "has_meta_token": bool(config.META_ACCESS_TOKEN),
+        "IG_USER_ID": config.IG_USER_ID,
         "GOOGLE_CLIENT_SECRET_PATH": config.GOOGLE_CLIENT_SECRET_PATH,
         "KOKORO_VOICE": config.KOKORO_VOICE,
         "KOKORO_SPEED": str(config.KOKORO_SPEED),
@@ -220,6 +238,8 @@ def api_save_settings(req: SettingsRequest):
         clear_keys.append("GEMINI_API_KEY")
     if data.pop("clear_youtube_key", False):
         clear_keys.append("YOUTUBE_API_KEY")
+    if data.pop("clear_meta_token", False):
+        clear_keys.append("META_ACCESS_TOKEN")
     updates = {k: v for k, v in data.items() if v is not None}
     try:
         config.save_settings(updates, clear_keys=clear_keys)
@@ -280,6 +300,153 @@ def api_stt_status():
 @app.post("/api/stt/test")
 def api_stt_test():
     return stt.test_mic()
+
+
+@app.post("/api/youtube/coach")
+def api_youtube_coach(req: YouTubeCoachRequest):
+    if not config.is_llm_ready():
+        return {"ok": False, "error": "Configure an AI provider in Settings first."}
+
+    yt = google_apis.get_youtube_stats()
+    if not yt.get("configured") or yt.get("error"):
+        return {"ok": False, "error": yt.get("error") or yt.get("message") or "YouTube is not configured."}
+
+    videos = yt.get("recent_videos") or []
+    top_sorted = sorted(videos, key=lambda v: v.get("views", 0), reverse=True)
+    video_lines = "\n".join(
+        f"- {v['title']} | {v['views']} views | {v['likes']} likes | {v['comments']} comments | {v['published_at']}"
+        for v in top_sorted[:12]
+    ) or "(No recent videos returned)"
+
+    action = (req.action or "audit").strip().lower()
+    topic = (req.topic or "").strip()
+    yt_skill = skills_loader.get_skill("yt_creator")
+    skill_rules = yt_skill["body"] if yt_skill else ""
+
+    if action == "ideas":
+        task = (
+            "Based on the top-performing and weakest videos above, propose 5 specific high-CTR video/Short ideas "
+            "to grow subscribers toward the 1,000-subscriber monetization threshold. "
+            "For each idea give: Title (under 60 chars), Thumbnail Text (3-5 words, different from title), and 1-sentence Hook. "
+            "All videos must be faceless and silent (screen recording + on-screen text/captions + music)."
+        )
+    elif action == "package":
+        if not topic:
+            return {"ok": False, "error": "Enter a video topic first."}
+        task = (
+            f"Create a complete faceless, silent YouTube upload pack for this topic: '{topic}'.\n"
+            "Include:\n"
+            "1. 3 Title options (under 60 chars) + Thumbnail Text (3-5 words)\n"
+            "2. 15-second Opening Hook + Timed Screen-Recording Beat Sheet (on-screen text only, no voiceover)\n"
+            "3. Search-optimized Description + Tags\n"
+            "4. A clear subscribe/comment CTA to help grow toward monetization."
+        )
+    else:
+        task = (
+            "Audit this YouTube channel to help it grow and reach monetization (1,000 subs & watch hours / Shorts views).\n"
+            "Using the real video data above:\n"
+            "1. What is actually working (top topics/formats) and what is flopping\n"
+            "2. Packaging & CTR fixes based on these exact titles\n"
+            "3. A concrete 7-day faceless upload & Shorts plan."
+        )
+
+    prompt = (
+        f"Channel: {yt.get('title')} | Subscribers: {yt.get('subscribers')}/1000 | "
+        f"Total Views: {yt.get('views')} | Videos: {yt.get('videos')}\n\n"
+        f"Recent Videos (sorted by views):\n{video_lines}\n\n"
+        f"Creator Rules:\n{skill_rules}\n\n"
+        f"Task:\n{task}"
+    )
+    try:
+        output = brain.generate_with_fallback(prompt)
+        return {"ok": True, "result": output}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@app.get("/api/social/stats")
+def api_social_stats():
+    return social_apis.get_instagram_stats()
+
+
+@app.post("/api/social/coach")
+def api_social_coach(req: SocialCoachRequest):
+    if not config.is_llm_ready():
+        return {"ok": False, "error": "Configure an AI provider in Settings first."}
+
+    platform = (req.platform or "instagram").strip().lower()
+    if platform not in ("instagram", "threads", "facebook"):
+        platform = "instagram"
+    action = (req.action or "pack").strip().lower()
+    topic = (req.topic or "").strip()
+    notes = (req.notes or "").strip()
+
+    ig_stats = social_apis.get_instagram_stats() if platform == "instagram" else {"configured": False}
+    live_block = ""
+    if ig_stats.get("configured") and not ig_stats.get("error"):
+        posts_txt = "\n".join(
+            f"- [{p['type']}] {p['caption']} | {p['likes']} likes | {p['comments']} comments"
+            for p in (ig_stats.get("recent_posts") or [])
+        )
+        live_block = (
+            f"Live Instagram Account: @{ig_stats.get('username')} | "
+            f"Followers: {ig_stats.get('followers')} | Posts: {ig_stats.get('media_count')}\n"
+            f"Recent Media:\n{posts_txt}\n\n"
+        )
+
+    ig_skill = skills_loader.get_skill("ig_creator")
+    human_skill = skills_loader.get_skill("humanizer")
+    rules = "\n\n".join(
+        s["body"] for s in (ig_skill, human_skill) if s and s.get("body")
+    )
+
+    if action == "audit":
+        if not live_block and not notes:
+            return {"ok": False, "error": "Paste your recent post stats/notes (or connect Meta token in Settings) to audit."}
+        task = (
+            f"Audit this {platform.upper()} content and growth performance:\n"
+            "1. What is working and why\n"
+            "2. What to stop posting\n"
+            "3. A 5-post action plan to grow followers and saves/shares."
+        )
+    elif action == "ideas":
+        task = (
+            f"Propose 5 high-reach {platform.upper()} post/Reel ideas"
+            + (f" around: '{topic}'." if topic else ".")
+            + " Keep video ideas faceless and silent (screen recording + on-screen text + music). Give Hook + Format + 1-line Angle for each."
+        )
+    else:
+        if not topic and not notes:
+            return {"ok": False, "error": "Enter a topic or notes first."}
+        if platform == "instagram":
+            task = (
+                f"Create a complete copy-paste Instagram pack for: '{topic or notes}'.\n"
+                "Include:\n"
+                "1. 3 Hook options (on-screen card <= 6 words)\n"
+                "2. Faceless Silent Reel Beat Sheet (timestamps + on-screen text, no voiceover)\n"
+                "3. Copy-ready Caption (strong first line before '... more', short body, 1 CTA, 3 hashtags)."
+            )
+        elif platform == "threads":
+            task = (
+                f"Create 3 copy-paste Threads posts (short, punchy, conversational, zero AI slop) for: '{topic or notes}'."
+            )
+        else:
+            task = (
+                f"Create a copy-paste Facebook post + short Reel caption + 3 hashtags for: '{topic or notes}'."
+            )
+
+    prompt = (
+        f"Platform: {platform.upper()}\n"
+        f"{live_block}"
+        + (f"User Insights/Notes:\n{notes}\n\n" if notes else "")
+        + f"Rules (no em-dashes, no buzzwords, natural human tone):\n{rules}\n\n"
+        + f"Task:\n{task}"
+    )
+    try:
+        output = brain.generate_with_fallback(prompt)
+        return {"ok": True, "result": output}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 @app.get("/api/gemini/models")

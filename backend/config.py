@@ -280,6 +280,8 @@ STOCK_SYMBOLS = [
 
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "").strip()
 YOUTUBE_CHANNEL_ID = os.getenv("YOUTUBE_CHANNEL_ID", "").strip()
+META_ACCESS_TOKEN = _load_secret("META_ACCESS_TOKEN_DPAPI", "META_ACCESS_TOKEN")
+IG_USER_ID = os.getenv("IG_USER_ID", "").strip()
 GOOGLE_CLIENT_SECRET_PATH = os.getenv("GOOGLE_CLIENT_SECRET_PATH", "").strip()
 GOOGLE_TOKEN_PATH = DATA_DIR / "google_token.json"
 
@@ -314,11 +316,13 @@ def save_settings(
     global GEMINI_API_KEY, GEMINI_MODEL, KOKORO_VOICE, KOKORO_SPEED, MIC_MODE
     global LLM_PROVIDER, LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
     global STOCK_SYMBOLS, YOUTUBE_API_KEY, YOUTUBE_CHANNEL_ID
+    global META_ACCESS_TOKEN, IG_USER_ID
     global GOOGLE_CLIENT_SECRET_PATH
 
     clear_set = set(clear_keys or [])
     optional_text_keys = {
         "YOUTUBE_CHANNEL_ID",
+        "IG_USER_ID",
         "GOOGLE_CLIENT_SECRET_PATH",
         "STOCK_SYMBOLS",
         "LLM_BASE_URL",
@@ -343,6 +347,7 @@ def save_settings(
 
     api_key = _encrypt_env_secret(remaining, clear_set, "GEMINI_API_KEY", "GEMINI_API_KEY_DPAPI")
     llm_key = _encrypt_env_secret(remaining, clear_set, "LLM_API_KEY", "LLM_API_KEY_DPAPI")
+    meta_token = _encrypt_env_secret(remaining, clear_set, "META_ACCESS_TOKEN", "META_ACCESS_TOKEN_DPAPI")
 
     new_lines = []
     for line in lines:
@@ -354,6 +359,8 @@ def save_settings(
             if key == "GEMINI_API_KEY" and os.name == "nt" and api_key:
                 continue
             if key == "LLM_API_KEY" and os.name == "nt" and llm_key:
+                continue
+            if key == "META_ACCESS_TOKEN" and os.name == "nt" and meta_token:
                 continue
             if key in remaining:
                 new_lines.append(f"{key}={remaining.pop(key)}")
@@ -429,6 +436,16 @@ def save_settings(
         YOUTUBE_CHANNEL_ID = ""
     elif updates.get("YOUTUBE_CHANNEL_ID"):
         YOUTUBE_CHANNEL_ID = updates["YOUTUBE_CHANNEL_ID"].strip()
+
+    if "META_ACCESS_TOKEN" in clear_set:
+        META_ACCESS_TOKEN = ""
+    elif meta_token:
+        META_ACCESS_TOKEN = meta_token
+
+    if "IG_USER_ID" in clear_set:
+        IG_USER_ID = ""
+    elif updates.get("IG_USER_ID"):
+        IG_USER_ID = updates["IG_USER_ID"].strip()
 
     if "GOOGLE_CLIENT_SECRET_PATH" in clear_set:
         GOOGLE_CLIENT_SECRET_PATH = ""

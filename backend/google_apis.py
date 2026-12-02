@@ -25,7 +25,7 @@ def get_youtube_stats() -> dict[str, Any]:
         youtube = build("youtube", "v3", developerKey=config.YOUTUBE_API_KEY)
         resp = (
             youtube.channels()
-            .list(part="snippet,statistics", id=config.YOUTUBE_CHANNEL_ID)
+            .list(part="snippet,statistics,contentDetails", id=config.YOUTUBE_CHANNEL_ID)
             .execute()
         )
         items = resp.get("items", [])
@@ -34,12 +34,55 @@ def get_youtube_stats() -> dict[str, Any]:
 
         ch = items[0]
         stats = ch.get("statistics", {})
+        subs = int(stats.get("subscriberCount", 0) or 0)
+        views = int(stats.get("viewCount", 0) or 0)
+        videos_count = int(stats.get("videoCount", 0) or 0)
+
+        recent_videos: list[dict[str, Any]] = []
+        uploads_id = (
+            ch.get("contentDetails", {})
+            .get("relatedPlaylists", {})
+            .get("uploads", "")
+        )
+        if uploads_id:
+            pl_resp = (
+                youtube.playlistItems()
+                .list(part="contentDetails", playlistId=uploads_id, maxResults=12)
+                .execute()
+            )
+            video_ids = [
+                it.get("contentDetails", {}).get("videoId")
+                for it in pl_resp.get("items", [])
+                if it.get("contentDetails", {}).get("videoId")
+            ]
+            if video_ids:
+                v_resp = (
+                    youtube.videos()
+                    .list(part="snippet,statistics,contentDetails", id=",".join(video_ids))
+                    .execute()
+                )
+                for v in v_resp.get("items", []):
+                    vs = v.get("statistics", {})
+                    sn = v.get("snippet", {})
+                    recent_videos.append({
+                        "id": v.get("id", ""),
+                        "title": sn.get("title", "(Untitled)"),
+                        "published_at": (sn.get("publishedAt") or "")[:10],
+                        "views": int(vs.get("viewCount", 0) or 0),
+                        "likes": int(vs.get("likeCount", 0) or 0),
+                        "comments": int(vs.get("commentCount", 0) or 0),
+                        "duration": v.get("contentDetails", {}).get("duration", ""),
+                    })
+
         return {
             "configured": True,
             "title": ch["snippet"]["title"],
-            "subscribers": stats.get("subscriberCount", "0"),
-            "views": stats.get("viewCount", "0"),
-            "videos": stats.get("videoCount", "0"),
+            "subscribers": str(subs),
+            "views": str(views),
+            "videos": str(videos_count),
+            "sub_goal": 1000,
+            "sub_pct": round(min(100.0, (subs / 1000.0) * 100), 1),
+            "recent_videos": recent_videos,
         }
     except Exception as exc:
         return {"configured": True, "error": str(exc)}

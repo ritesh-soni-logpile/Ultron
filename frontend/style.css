@@ -268,7 +268,8 @@ textarea:focus {
   border-color: var(--crimson);
 }
 
-button {
+button,
+a.btn-hud {
   font-family: Consolas, monospace;
   cursor: pointer;
   border: 1px solid var(--border);
@@ -277,9 +278,14 @@ button {
   padding: 6px 10px;
   font-size: 0.76rem;
   letter-spacing: 0.08em;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-button:hover {
+button:hover,
+a.btn-hud:hover {
   background: rgba(255, 30, 56, 0.28);
   border-color: var(--crimson);
 }

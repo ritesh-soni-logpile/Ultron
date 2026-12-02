@@ -763,6 +763,13 @@ async function loadStatus() {
     pYt.textContent = `YT: ${data.youtube?.configured ? "ON" : "OFF"}`;
     pYt.classList.toggle("online", Boolean(data.youtube?.configured));
 
+    const pIg = document.getElementById("pill-ig");
+    if (pIg) {
+      const igOn = Boolean(data.social?.configured && !data.social?.error);
+      pIg.textContent = `IG: ${igOn ? "ON" : "OFF"}`;
+      pIg.classList.toggle("online", igOn);
+    }
+
     const pCal = document.getElementById("pill-cal");
     pCal.textContent = `CAL: ${data.calendar?.configured ? "ON" : "OFF"}`;
     pCal.classList.toggle("online", Boolean(data.calendar?.configured));
@@ -1086,14 +1093,206 @@ async function openPanel(kind) {
   }
 
   if (kind === "youtube") {
-    drawerTitle.textContent = "YOUTUBE CHANNEL TELEMETRY";
+    drawerTitle.textContent = "YOUTUBE GROWTH & MONETIZATION HUB";
     const yt = cachedStatus?.youtube || {};
-    drawerBody.innerHTML = yt.configured
-      ? `<div><strong>${escapeHtml(yt.title || "Channel")}</strong></div>
-         <div>Subscribers: ${escapeHtml(yt.subscribers || 0)}</div>
-         <div>Views: ${escapeHtml(yt.views || 0)}</div>
-         <div>Videos: ${escapeHtml(yt.videos || 0)}</div>`
-      : `<div style="color:var(--muted)">${escapeHtml(yt.message || "YouTube API not configured.")}</div>`;
+    if (!yt.configured) {
+      drawerBody.innerHTML = `<div style="color:var(--muted)">${escapeHtml(yt.message || "YouTube API not configured.")}</div>`;
+      return;
+    }
+    if (yt.error) {
+      drawerBody.innerHTML = `<div style="color:var(--crimson)">${escapeHtml(yt.error)}</div>`;
+      return;
+    }
+
+    const subs = Number(yt.subscribers || 0);
+    const subGoal = Number(yt.sub_goal || 1000);
+    const subPct = Math.min(100, Number(yt.sub_pct || 0));
+    const videos = yt.recent_videos || [];
+
+    drawerBody.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div>
+          <strong style="color:var(--amber);font-size:1rem">${escapeHtml(yt.title || "Channel")}</strong>
+          <div style="font-size:0.78rem;color:var(--muted)">Views: ${escapeHtml(yt.views || 0)} | Videos: ${escapeHtml(yt.videos || 0)}</div>
+        </div>
+        <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer" class="btn-hud" style="text-decoration:none">OPEN YT STUDIO →</a>
+      </div>
+
+      <div style="padding:8px;border:1px solid var(--border);background:rgba(5,6,9,0.55)">
+        <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px">
+          <span>MONETIZATION GOAL (YPP SUBS)</span>
+          <strong style="color:var(--amber)">${escapeHtml(subs)} / ${escapeHtml(subGoal)} (${escapeHtml(subPct)}%)</strong>
+        </div>
+        <div style="height:6px;background:rgba(255,30,56,0.16);overflow:hidden">
+          <div style="height:100%;width:${subPct}%;background:var(--amber)"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" id="yt-audit-btn" class="btn-hud">AUDIT MY CHANNEL</button>
+        <button type="button" id="yt-ideas-btn" class="btn-hud">5 VIRAL IDEAS</button>
+      </div>
+
+      <form id="yt-pack-form" style="display:flex;gap:8px">
+        <input type="text" id="yt-topic-in" placeholder="Video topic for full faceless upload pack..." />
+        <button type="submit" class="btn-hud">BUILD UPLOAD PACK</button>
+      </form>
+
+      <div id="yt-coach-out" style="display:none;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);background:rgba(5,6,9,0.65)">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="color:var(--amber);font-size:0.78rem">GROWTH COACH OUTPUT</strong>
+          <button type="button" id="yt-copy-btn" class="btn-ghost">COPY</button>
+        </div>
+        <pre id="yt-coach-text" style="white-space:pre-wrap;font-family:inherit;line-height:1.5"></pre>
+      </div>
+
+      <div style="font-size:0.75rem;color:var(--muted);letter-spacing:0.08em">RECENT UPLOADS</div>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        ${videos.length ? videos.map((v) => `
+          <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-left:2px solid var(--crimson);background:rgba(5,6,9,0.5);font-size:0.8rem">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(v.title)}</span>
+            <span style="color:var(--amber);white-space:nowrap">${escapeHtml(v.views)} views · ${escapeHtml(v.likes)} likes</span>
+          </div>
+        `).join("") : `<div style="color:var(--muted)">No recent videos found.</div>`}
+      </div>
+    `;
+
+    const outBox = document.getElementById("yt-coach-out");
+    const outText = document.getElementById("yt-coach-text");
+    async function runCoach(action, topic = "") {
+      outBox.style.display = "flex";
+      outText.textContent = "Analyzing channel data...";
+      try {
+        const res = await api("/api/youtube/coach", {
+          method: "POST",
+          body: JSON.stringify({ action, topic }),
+        });
+        const data = await res.json();
+        outText.textContent = data.ok ? data.result : (data.error || "Could not generate growth output.");
+      } catch (_) {
+        outText.textContent = "Failed to reach YouTube Growth Coach.";
+      }
+    }
+
+    document.getElementById("yt-audit-btn").onclick = () => runCoach("audit");
+    document.getElementById("yt-ideas-btn").onclick = () => runCoach("ideas");
+    document.getElementById("yt-pack-form").onsubmit = (e) => {
+      e.preventDefault();
+      const topic = document.getElementById("yt-topic-in").value.trim();
+      if (!topic) return;
+      runCoach("package", topic);
+    };
+    document.getElementById("yt-copy-btn").onclick = async () => {
+      await navigator.clipboard.writeText(outText.textContent || "");
+      const b = document.getElementById("yt-copy-btn");
+      b.textContent = "COPIED";
+      setTimeout(() => { b.textContent = "COPY"; }, 1200);
+    };
+  }
+
+  if (kind === "social") {
+    drawerTitle.textContent = "SOCIAL GROWTH HUB (IG · THREADS · FB)";
+    drawerBody.innerHTML = `<div style="color:var(--muted)">Loading social telemetry...</div>`;
+    let ig = { configured: false };
+    try {
+      const sRes = await api("/api/social/stats");
+      if (sRes.ok) ig = await sRes.json();
+    } catch (_) {}
+
+    const platformUrls = {
+      instagram: { label: "OPEN INSTAGRAM →", url: "https://www.instagram.com/" },
+      threads: { label: "OPEN THREADS →", url: "https://www.threads.net/" },
+      facebook: { label: "OPEN FB STUDIO →", url: "https://business.facebook.com/" },
+    };
+
+    const igSummary = ig.configured && !ig.error
+      ? `<div style="padding:8px;border:1px solid var(--border);background:rgba(5,6,9,0.55);font-size:0.82rem">
+           <strong style="color:var(--amber)">@${escapeHtml(ig.username || "instagram")}</strong>
+           · Followers: <strong>${escapeHtml(ig.followers || 0)}</strong> · Posts: ${escapeHtml(ig.media_count || 0)}
+         </div>`
+      : `<div style="font-size:0.76rem;color:var(--muted)">${escapeHtml(ig.error || ig.message || "Works zero-setup below, or add optional Meta Token in Settings.")}</div>`;
+
+    drawerBody.innerHTML = `
+      ${igSummary}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn-hud soc-tab" data-plat="instagram" style="border-color:var(--amber);color:var(--amber)">INSTAGRAM</button>
+          <button type="button" class="btn-hud soc-tab" data-plat="threads">THREADS</button>
+          <button type="button" class="btn-hud soc-tab" data-plat="facebook">FACEBOOK</button>
+        </div>
+        <a id="soc-open-link" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="btn-hud">OPEN INSTAGRAM →</a>
+      </div>
+
+      <form id="soc-form" style="display:flex;flex-direction:column;gap:8px">
+        <input type="text" id="soc-topic" placeholder="Topic / Reel / Post idea..." />
+        <textarea id="soc-notes" rows="3" placeholder="Optional: paste recent post stats, insights, or context for audit..."></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="submit" class="btn-hud">BUILD COPY-PASTE PACK</button>
+          <button type="button" id="soc-ideas-btn" class="btn-hud">5 VIRAL IDEAS</button>
+          <button type="button" id="soc-audit-btn" class="btn-hud">AUDIT POSTS</button>
+        </div>
+      </form>
+
+      <div id="soc-out-box" style="display:none;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);background:rgba(5,6,9,0.65)">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="color:var(--amber);font-size:0.78rem">COPY-PASTE PACK</strong>
+          <button type="button" id="soc-copy-btn" class="btn-ghost">COPY</button>
+        </div>
+        <pre id="soc-out-text" style="white-space:pre-wrap;font-family:inherit;line-height:1.5"></pre>
+      </div>
+    `;
+
+    let activePlat = "instagram";
+    const openLink = document.getElementById("soc-open-link");
+    const outBox = document.getElementById("soc-out-box");
+    const outText = document.getElementById("soc-out-text");
+
+    drawerBody.querySelectorAll(".soc-tab").forEach((btn) => {
+      btn.onclick = () => {
+        activePlat = btn.dataset.plat;
+        drawerBody.querySelectorAll(".soc-tab").forEach((b) => {
+          const isSel = b.dataset.plat === activePlat;
+          b.style.borderColor = isSel ? "var(--amber)" : "";
+          b.style.color = isSel ? "var(--amber)" : "";
+        });
+        const info = platformUrls[activePlat] || platformUrls.instagram;
+        openLink.href = info.url;
+        openLink.textContent = info.label;
+      };
+    });
+
+    async function runSocialCoach(action) {
+      outBox.style.display = "flex";
+      outText.textContent = `Generating ${activePlat.toUpperCase()} ${action}...`;
+      try {
+        const res = await api("/api/social/coach", {
+          method: "POST",
+          body: JSON.stringify({
+            platform: activePlat,
+            action,
+            topic: document.getElementById("soc-topic").value.trim(),
+            notes: document.getElementById("soc-notes").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        outText.textContent = data.ok ? data.result : (data.error || "Could not generate social pack.");
+      } catch (_) {
+        outText.textContent = "Failed to reach Social Growth Coach.";
+      }
+    }
+
+    document.getElementById("soc-form").onsubmit = (e) => {
+      e.preventDefault();
+      runSocialCoach("pack");
+    };
+    document.getElementById("soc-ideas-btn").onclick = () => runSocialCoach("ideas");
+    document.getElementById("soc-audit-btn").onclick = () => runSocialCoach("audit");
+    document.getElementById("soc-copy-btn").onclick = async () => {
+      await navigator.clipboard.writeText(outText.textContent || "");
+      const b = document.getElementById("soc-copy-btn");
+      b.textContent = "COPIED";
+      setTimeout(() => { b.textContent = "COPY"; }, 1200);
+    };
   }
 
   if (kind === "history") {
@@ -1297,6 +1496,13 @@ async function openPanel(kind) {
         <input type="password" id="set-yt-key" autocomplete="new-password" placeholder="Paste YouTube API key (leave blank to keep)" />
         <label style="font-size:0.78rem;color:var(--muted)">YouTube Channel ID</label>
         <input type="text" id="set-yt-ch" value="${escapeHtml(s.YOUTUBE_CHANNEL_ID || "")}" placeholder="UC..." />
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <label id="meta-token-label" style="font-size:0.78rem;color:var(--muted)">Meta / IG Graph Token (${s.has_meta_token ? "Configured" : "Optional"})</label>
+          <button type="button" id="clear-meta-btn" class="btn-ghost">CLEAR</button>
+        </div>
+        <input type="password" id="set-meta-token" autocomplete="new-password" placeholder="Paste Meta Graph access token (optional)" />
+        <label style="font-size:0.78rem;color:var(--muted)">Instagram User ID (optional)</label>
+        <input type="text" id="set-ig-id" value="${escapeHtml(s.IG_USER_ID || "")}" placeholder="1784..." />
         <label style="font-size:0.78rem;color:var(--muted)">Google Calendar OAuth JSON file (optional)</label>
         <div style="display:flex;gap:8px">
           <input type="text" id="set-calendar-path" style="flex:1" value="${escapeHtml(s.GOOGLE_CLIENT_SECRET_PATH || "")}" placeholder="Full path to your Google OAuth client JSON" />
@@ -1370,6 +1576,12 @@ async function openPanel(kind) {
       document.getElementById("set-msg").textContent = "YouTube API key cleared.";
       loadStatus();
     };
+    document.getElementById("clear-meta-btn").onclick = async () => {
+      await api("/api/settings", { method: "POST", body: JSON.stringify({ clear_meta_token: true }) });
+      s.has_meta_token = false;
+      document.getElementById("meta-token-label").textContent = "Meta / IG Graph Token (Optional)";
+      document.getElementById("set-msg").textContent = "Meta token cleared.";
+    };
     document.getElementById("auth-calendar-btn").onclick = async () => {
       const msg = document.getElementById("set-msg");
       const calPath = document.getElementById("set-calendar-path").value.trim();
@@ -1442,6 +1654,8 @@ async function openPanel(kind) {
         GEMINI_MODEL: provId === "gemini" ? chosenModel : "",
         YOUTUBE_API_KEY: document.getElementById("set-yt-key").value.trim(),
         YOUTUBE_CHANNEL_ID: document.getElementById("set-yt-ch").value.trim(),
+        META_ACCESS_TOKEN: document.getElementById("set-meta-token").value.trim(),
+        IG_USER_ID: document.getElementById("set-ig-id").value.trim(),
         GOOGLE_CLIENT_SECRET_PATH: document.getElementById("set-calendar-path").value.trim(),
         KOKORO_VOICE: document.getElementById("set-voice").value.trim(),
         KOKORO_SPEED: document.getElementById("set-speed").value.trim(),
@@ -1465,6 +1679,7 @@ async function openPanel(kind) {
       if (response.ok) {
         document.getElementById("set-llm-key").value = "";
         document.getElementById("set-yt-key").value = "";
+        document.getElementById("set-meta-token").value = "";
       }
       loadStatus();
     };
