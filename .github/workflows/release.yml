@@ -84,3 +84,34 @@ jobs:
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  macos-installer:
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements-release.txt
+            release/requirements-build.txt
+
+      - name: Build macOS app
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          chmod +x ./release/build-mac.sh
+          ./release/build-mac.sh "$RELEASE_TAG"
+
+      - name: Publish macOS package on the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-output/ULTRON-macos-*.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
