@@ -359,6 +359,77 @@ class TestUltronApp(unittest.TestCase):
         self.assertTrue(coach_res.json()["ok"])
         self.assertIn("IG Reel", coach_res.json()["result"])
 
+    def test_upload_approval_queue_and_stats_coach(self) -> None:
+        from backend import upload_queue
+
+        config.GEMINI_API_KEY = "mock-key"
+        sample_items = [{
+            "id": "cp_test1",
+            "title": "Logpile Offline Demo",
+            "format_type": "reel_short",
+            "platform": "both",
+            "status": "pending_approval",
+            "scheduled_for": "2026-01-01T10:00",
+            "ig_caption": "Offline launcher caption #gaming",
+            "yt_description": "Logpile demo",
+            "tags": ["logpile", "gaming"],
+            "media_paths": [],
+        }]
+        upload_queue._save_queue(sample_items)
+        q = self.client.get("/api/queue").json()
+        self.assertEqual(q["pending_count"], 1)
+        self.assertEqual(q["due_count"], 1)
+
+        with patch.object(upload_queue, "open_media_folder", return_value={"ok": True}):
+            assist = self.client.post("/api/queue/cp_test1/meta-assist", json={"platform": "instagram"}).json()
+        self.assertTrue(assist["ok"])
+        self.assertIn("Offline launcher caption", assist["copy_text"])
+
+        with patch("backend.google_apis.get_youtube_stats", return_value={"subscribers": "25", "recent_videos": []}), patch(
+            "backend.social_apis.get_instagram_stats", return_value={"followers": "10", "recent_media": []}
+        ), patch.object(brain, "generate_with_fallback", return_value="Next idea: 3-step Logpile demo"):
+            sc = self.client.post("/api/queue/stats-coach").json()
+        self.assertTrue(sc["ok"])
+        self.assertIn("Logpile", sc["result"])
+
+        self.client.delete("/api/queue/cp_test1")
+
+    def test_youtube_watch_hours_analytics(self) -> None:
+        from backend import google_apis
+
+        # Without OAuth token, safely returns unconfigured watch hours
+        res = google_apis.get_youtube_watch_hours()
+        self.assertFalse(res["watch_hours_authorized"])
+        self.assertEqual(res["watch_goal"], 4000)
+
+        # With mocked OAuth token and YouTube Analytics client
+        tok_path = config.DATA_DIR / "youtube_oauth_token.json"
+        tok_path.write_text('{"token":"mock"}', encoding="utf-8")
+
+        class FakeCreds:
+            def has_scopes(self, scopes):
+                return True
+
+        class FakeExec:
+            def execute(self):
+                return {"rows": [[12000.0]]}  # 200 hours
+
+        class FakeReports:
+            def query(self, **kwargs):
+                return FakeExec()
+
+        class FakeYTA:
+            def reports(self):
+                return FakeReports()
+
+        with patch("google.oauth2.credentials.Credentials.from_authorized_user_file", return_value=FakeCreds()), patch(
+            "googleapiclient.discovery.build", return_value=FakeYTA()
+        ):
+            wh = google_apis.get_youtube_watch_hours()
+        self.assertTrue(wh["watch_hours_authorized"])
+        self.assertEqual(wh["watch_hours"], 200.0)
+        self.assertEqual(wh["watch_pct"], 5.0)
+
 
 if __name__ == "__main__":
     unittest.main()

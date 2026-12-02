@@ -798,6 +798,24 @@ async function loadStatus() {
       li.textContent = data.calendar?.message || "Calendar not configured.";
       calList.appendChild(li);
     }
+
+    const qInfo = data.queue || {};
+    const qBtn = document.getElementById("btn-queue-nav");
+    if (qBtn) {
+      const pCount = qInfo.pending_count || 0;
+      const dCount = qInfo.due_count || 0;
+      qBtn.textContent = dCount > 0 ? `UPLOAD QUEUE (${dCount} DUE)` : (pCount > 0 ? `UPLOAD QUEUE (${pCount})` : "UPLOAD QUEUE");
+    }
+    const dueItems = qInfo.due_items || [];
+    for (const item of dueItems) {
+      const key = `ultron_due_${item.id}`;
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        appendMessage("ultron", `Upload reminder: "${item.title}" (${item.format_type}) is ready in Upload Queue for your approval.`);
+        speak(`Heads up. Your post ${item.title} is ready in the upload queue.`);
+        break;
+      }
+    }
   } catch (_) {}
 }
 
@@ -1107,6 +1125,10 @@ async function openPanel(kind) {
     const subs = Number(yt.subscribers || 0);
     const subGoal = Number(yt.sub_goal || 1000);
     const subPct = Math.min(100, Number(yt.sub_pct || 0));
+    const watchHours = Number(yt.watch_hours || 0);
+    const watchGoal = Number(yt.watch_goal || 4000);
+    const watchPct = Math.min(100, Number(yt.watch_pct || 0));
+    const whAuth = Boolean(yt.watch_hours_authorized);
     const videos = yt.recent_videos || [];
 
     drawerBody.innerHTML = `
@@ -1118,13 +1140,26 @@ async function openPanel(kind) {
         <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer" class="btn-hud" style="text-decoration:none">OPEN YT STUDIO →</a>
       </div>
 
-      <div style="padding:8px;border:1px solid var(--border);background:rgba(5,6,9,0.55)">
-        <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px">
-          <span>MONETIZATION GOAL (YPP SUBS)</span>
-          <strong style="color:var(--amber)">${escapeHtml(subs)} / ${escapeHtml(subGoal)} (${escapeHtml(subPct)}%)</strong>
+      <div style="padding:8px;border:1px solid var(--border);background:rgba(5,6,9,0.55);display:flex;flex-direction:column;gap:8px">
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px">
+            <span>MONETIZATION GOAL (YPP SUBS)</span>
+            <strong style="color:var(--amber)">${escapeHtml(subs)} / ${escapeHtml(subGoal)} (${escapeHtml(subPct)}%)</strong>
+          </div>
+          <div style="height:6px;background:rgba(255,30,56,0.16);overflow:hidden">
+            <div style="height:100%;width:${subPct}%;background:var(--amber)"></div>
+          </div>
         </div>
-        <div style="height:6px;background:rgba(255,30,56,0.16);overflow:hidden">
-          <div style="height:100%;width:${subPct}%;background:var(--amber)"></div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px">
+            <span>MONETIZATION GOAL (365D WATCH HOURS)</span>
+            ${whAuth
+              ? `<strong style="color:var(--cyan)">${escapeHtml(watchHours)} / ${escapeHtml(watchGoal)} hrs (${escapeHtml(watchPct)}%)</strong>`
+              : `<button type="button" id="yt-wh-auth-btn" class="btn-hud" style="padding:2px 8px;font-size:0.72rem">AUTHORIZE WATCH HOURS &amp; UPLOAD</button>`}
+          </div>
+          <div style="height:6px;background:rgba(255,30,56,0.16);overflow:hidden">
+            <div style="height:100%;width:${watchPct}%;background:var(--cyan)"></div>
+          </div>
         </div>
       </div>
 
@@ -1156,6 +1191,17 @@ async function openPanel(kind) {
         `).join("") : `<div style="color:var(--muted)">No recent videos found.</div>`}
       </div>
     `;
+
+    const whBtn = document.getElementById("yt-wh-auth-btn");
+    if (whBtn) {
+      whBtn.onclick = async () => {
+        const res = await api("/api/queue/youtube/authorize", { method: "POST" });
+        const d = await res.json();
+        alert(d.ok ? (d.message || "Authorized!") : (d.error || "Authorization failed."));
+        await loadStatus();
+        openPanel("youtube");
+      };
+    }
 
     const outBox = document.getElementById("yt-coach-out");
     const outText = document.getElementById("yt-coach-text");
@@ -1293,6 +1339,156 @@ async function openPanel(kind) {
       b.textContent = "COPIED";
       setTimeout(() => { b.textContent = "COPY"; }, 1200);
     };
+  }
+
+  if (kind === "queue") {
+    drawerTitle.textContent = "UPLOAD APPROVAL QUEUE & STATS COACH";
+    drawerBody.innerHTML = `<div style="color:var(--muted)">Loading upload queue...</div>`;
+    try {
+      const qRes = await api("/api/queue");
+      const q = await qRes.json();
+      const items = q.items || [];
+
+      const renderItemsHtml = items.length ? items.map((it) => {
+        const files = it.media_paths || [];
+        const mp4File = files.find((f) => f.toLowerCase().endsWith(".mp4"));
+        const imgFiles = files.filter((f) => /\.(png|jpg|jpeg)$/i.test(f));
+        const baseName = (p) => p.split(/[\\/]/).pop();
+
+        let mediaPreview = "";
+        if (mp4File) {
+          mediaPreview = `<video controls style="max-height:220px;width:100%;border-radius:6px;background:#000" src="/api/queue/media/${encodeURIComponent(baseName(mp4File))}"></video>`;
+        } else if (imgFiles.length) {
+          mediaPreview = `<div style="display:flex;gap:6px;overflow-x:auto">${imgFiles.map((f) => `<img src="/api/queue/media/${encodeURIComponent(baseName(f))}" style="height:140px;border:1px solid var(--border)" />`).join("")}</div>`;
+        }
+
+        return `
+          <div style="border:1px solid var(--border);padding:12px;background:rgba(10,12,18,0.65);display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="color:var(--cyan)">[${(it.format_type || "post").toUpperCase()}] ${escapeHtml(it.title || "Untitled")}</strong>
+              <span class="status-pill">${escapeHtml(it.status || "pending_approval")}</span>
+            </div>
+            ${mediaPreview}
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:0.78rem;color:var(--muted)">
+              <span>Schedule (ADHD alert):</span>
+              <input type="datetime-local" id="sched-${it.id}" value="${escapeHtml(it.scheduled_for || "")}" style="max-width:210px" />
+              <button class="btn-hud q-save-sched" data-id="${it.id}">SAVE TIME</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${mp4File ? `
+                <select id="yt-priv-${it.id}" style="max-width:110px">
+                  <option value="private">YT: Private</option>
+                  <option value="unlisted">YT: Unlisted</option>
+                  <option value="public">YT: Public</option>
+                </select>
+                <button class="btn-hud q-yt-up" data-id="${it.id}">APPROVE &amp; UPLOAD YOUTUBE</button>
+              ` : ""}
+              <button class="btn-hud q-meta" data-id="${it.id}" data-plat="instagram">APPROVE &amp; COPY IG / META</button>
+              <button class="btn-hud q-meta" data-id="${it.id}" data-plat="threads">APPROVE &amp; COPY THREADS</button>
+              <button class="btn-hud q-posted" data-id="${it.id}">MARK POSTED</button>
+              <button class="btn-hud q-del" data-id="${it.id}">DELETE</button>
+            </div>
+            <div id="q-msg-${it.id}" style="font-size:0.78rem;color:var(--amber)"></div>
+          </div>`;
+      }).join("") : `<div style="color:var(--muted)">Queue is empty. Create a video or carousel in ClipPulse and click "Send to ULTRON Approval Queue".</div>`;
+
+      drawerBody.innerHTML = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;border:1px solid var(--border);padding:10px">
+          <div style="font-size:0.82rem;color:var(--muted)">YouTube Upload OAuth: <strong style="color:${q.youtube_authorized ? "var(--cyan)" : "var(--amber)"}">${q.youtube_authorized ? "AUTHORIZED" : "NOT AUTHORIZED"}</strong></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="q-yt-auth-btn" class="btn-hud">AUTHORIZE YOUTUBE UPLOAD</button>
+            <button id="q-stats-coach-btn" class="btn-hud">STATS COACH: NEXT BEST IDEA</button>
+          </div>
+        </div>
+        <div id="q-stats-box" style="display:none;border:1px solid var(--border);padding:10px;background:rgba(5,6,9,0.65)">
+          <pre id="q-stats-text" style="white-space:pre-wrap;font-family:inherit;line-height:1.5;margin:0"></pre>
+        </div>
+        <div id="q-list" style="display:flex;flex-direction:column;gap:10px">${renderItemsHtml}</div>
+      `;
+
+      document.getElementById("q-yt-auth-btn").onclick = async () => {
+        const res = await api("/api/queue/youtube/authorize", { method: "POST" });
+        const d = await res.json();
+        alert(d.ok ? (d.message || "Authorized!") : (d.error || "Authorization failed."));
+        openPanel("queue");
+      };
+
+      document.getElementById("q-stats-coach-btn").onclick = async () => {
+        const box = document.getElementById("q-stats-box");
+        const txt = document.getElementById("q-stats-text");
+        box.style.display = "block";
+        txt.textContent = "Analyzing YouTube + Instagram stats and queue history...";
+        const res = await api("/api/queue/stats-coach", { method: "POST" });
+        const d = await res.json();
+        txt.textContent = d.ok ? d.result : (d.error || "Could not analyze stats.");
+      };
+
+      drawerBody.querySelectorAll(".q-save-sched").forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.id;
+          const val = document.getElementById(`sched-${id}`).value;
+          await api(`/api/queue/${id}/schedule`, { method: "POST", body: JSON.stringify({ scheduled_for: val }) });
+          document.getElementById(`q-msg-${id}`).textContent = "Schedule updated.";
+          loadStatus();
+        };
+      });
+
+      drawerBody.querySelectorAll(".q-yt-up").forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.id;
+          const msg = document.getElementById(`q-msg-${id}`);
+          const priv = document.getElementById(`yt-priv-${id}`).value;
+          msg.textContent = "Uploading video to YouTube...";
+          b.disabled = true;
+          try {
+            const res = await api(`/api/queue/${id}/approve-youtube`, { method: "POST", body: JSON.stringify({ privacy: priv }) });
+            const d = await res.json();
+            msg.innerHTML = d.ok
+              ? `Uploaded! <a href="${d.studio_url}" target="_blank" style="color:var(--cyan)">Open in YT Studio</a>`
+              : `Error: ${escapeHtml(d.error || "Upload failed")}`;
+            loadStatus();
+          } finally {
+            b.disabled = false;
+          }
+        };
+      });
+
+      drawerBody.querySelectorAll(".q-meta").forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.id;
+          const plat = b.dataset.plat;
+          const msg = document.getElementById(`q-msg-${id}`);
+          const res = await api(`/api/queue/${id}/meta-assist`, { method: "POST", body: JSON.stringify({ platform: plat }) });
+          const d = await res.json();
+          if (d.ok) {
+            await navigator.clipboard.writeText(d.copy_text || "").catch(() => {});
+            msg.innerHTML = `Caption copied + folder opened! <a href="${d.portal_url}" target="_blank" style="color:var(--cyan)">Open ${plat.toUpperCase()} Composer</a>`;
+            window.open(d.portal_url, "_blank", "noopener,noreferrer");
+            loadStatus();
+          } else {
+            msg.textContent = d.error || "Failed";
+          }
+        };
+      });
+
+      drawerBody.querySelectorAll(".q-posted").forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/queue/${b.dataset.id}/schedule`, { method: "POST", body: JSON.stringify({ status: "posted" }) });
+          loadStatus();
+          openPanel("queue");
+        };
+      });
+
+      drawerBody.querySelectorAll(".q-del").forEach((b) => {
+        b.onclick = async () => {
+          await api(`/api/queue/${b.dataset.id}`, { method: "DELETE" });
+          loadStatus();
+          openPanel("queue");
+        };
+      });
+    } catch (_) {
+      drawerBody.innerHTML = `<div style="color:var(--amber)">Failed to load upload queue.</div>`;
+    }
   }
 
   if (kind === "history") {
@@ -1717,3 +1913,4 @@ function keepDesktopServiceAlive() {
 }
 keepDesktopServiceAlive();
 setInterval(keepDesktopServiceAlive, 10000);
+setInterval(loadStatus, 60000);

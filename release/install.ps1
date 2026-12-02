@@ -1,6 +1,6 @@
 param(
     [string]$Repo = "ritesh-soni-logpile/Ultron",
-    [string]$Version = "1.0.1",
+    [string]$Version = "1.0.2",
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "Programs\ULTRON")
 )
 

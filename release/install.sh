@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="${ULTRON_REPO:-ritesh-soni-logpile/Ultron}"
-VERSION="${1:-1.0.1}"
+VERSION="${1:-1.0.2}"
 ARCHIVE="ULTRON-linux-x86_64-${VERSION}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/v${VERSION}/${ARCHIVE}"
 TMP_DIR="$(mktemp -d)"

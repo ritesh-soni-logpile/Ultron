@@ -11,7 +11,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.config import FRONTEND_DIR, HOST, PORT
-from backend import config, memory, brain, stocks, tts, stt, google_apis, social_apis, meetings, skills_loader
+from backend import config, memory, brain, stocks, tts, stt, google_apis, social_apis, meetings, skills_loader, upload_queue
+from pathlib import Path
 
 MAX_STT_UPLOAD_BYTES = 25 * 1024 * 1024
 _ALLOWED_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
@@ -145,6 +146,19 @@ class TTSRequest(BaseModel):
     text: str
 
 
+class QueueScheduleRequest(BaseModel):
+    scheduled_for: str = ""
+    status: str | None = None
+
+
+class YouTubeUploadApproveRequest(BaseModel):
+    privacy: str = "private"
+
+
+class MetaAssistRequest(BaseModel):
+    platform: str = "instagram"
+
+
 @app.get("/api/status")
 def api_status():
     return {
@@ -158,6 +172,7 @@ def api_status():
         "youtube": google_apis.get_youtube_stats(),
         "social": social_apis.get_instagram_stats(),
         "calendar": google_apis.get_upcoming_events(),
+        "queue": upload_queue.list_queue(),
     }
 
 
@@ -350,8 +365,9 @@ def api_youtube_coach(req: YouTubeCoachRequest):
             "3. A concrete 7-day faceless upload & Shorts plan."
         )
 
+    wh_note = f" | Watch Hours (365d): {yt.get('watch_hours', 0)}/4000" if yt.get("watch_hours_authorized") else ""
     prompt = (
-        f"Channel: {yt.get('title')} | Subscribers: {yt.get('subscribers')}/1000 | "
+        f"Channel: {yt.get('title')} | Subscribers: {yt.get('subscribers')}/1000{wh_note} | "
         f"Total Views: {yt.get('views')} | Videos: {yt.get('videos')}\n\n"
         f"Recent Videos (sorted by views):\n{video_lines}\n\n"
         f"Creator Rules:\n{skill_rules}\n\n"
@@ -539,6 +555,51 @@ def api_tts(req: TTSRequest):
     if audio is None:
         return Response(status_code=204)
     return Response(content=audio, media_type="audio/wav")
+
+
+@app.get("/api/queue")
+def api_queue_list():
+    return upload_queue.list_queue()
+
+
+@app.post("/api/queue/youtube/authorize")
+def api_queue_yt_auth():
+    return upload_queue.authorize_youtube_upload()
+
+
+@app.post("/api/queue/{item_id}/approve-youtube")
+def api_queue_yt_upload(item_id: str, req: YouTubeUploadApproveRequest):
+    return upload_queue.upload_to_youtube(item_id, privacy=req.privacy)
+
+
+@app.post("/api/queue/{item_id}/meta-assist")
+def api_queue_meta_assist(item_id: str, req: MetaAssistRequest):
+    return upload_queue.prepare_meta_assist(item_id, platform=req.platform)
+
+
+@app.post("/api/queue/{item_id}/schedule")
+def api_queue_schedule(item_id: str, req: QueueScheduleRequest):
+    return upload_queue.update_schedule(item_id, scheduled_for=req.scheduled_for, status=req.status)
+
+
+@app.delete("/api/queue/{item_id}")
+def api_queue_delete(item_id: str):
+    return upload_queue.delete_item(item_id)
+
+
+@app.post("/api/queue/stats-coach")
+def api_queue_stats_coach():
+    return upload_queue.generate_combined_stats_coach()
+
+
+@app.get("/api/queue/media/{filename}")
+def api_queue_media(filename: str):
+    safe = Path(filename).name
+    target = (upload_queue.queue_dir() / safe).resolve()
+    if not str(target).startswith(str(upload_queue.queue_dir().resolve())) or not target.is_file():
+        return JSONResponse({"detail": "Media file not found"}, status_code=404)
+    media_type = "video/mp4" if target.suffix.lower() == ".mp4" else None
+    return FileResponse(target, media_type=media_type)
 
 
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
